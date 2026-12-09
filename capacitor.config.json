@@ -1,0 +1,12 @@
+{
+  "appId": "com.lorenzoairaldicmd.trexrunner2",
+  "appName": "T-Rex Runner 2",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

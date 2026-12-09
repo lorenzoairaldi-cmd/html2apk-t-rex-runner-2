@@ -1,0 +1,2654 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>T-Rex Runner 2</title>
+    <!-- Font pixel-art arcade -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="./vendor/01_css2.css" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Blocco totale di margini, scroll e zoom per una resa 100% full-screen */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100dvh;
+            overflow: hidden;
+            touch-action: none;
+            background-color: #f7f7f7;
+            font-family: 'Press Start 2P', monospace;
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100dvh;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            touch-action: none;
+        }
+
+        .pixel-modal {
+            box-shadow: 0 12px 0 rgba(0, 0, 0, 0.25);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Barra controlli discreta in alto a sinistra -->
+    <div id="topControls" class="fixed top-3 left-3 z-20 flex items-center gap-2">
+        <!-- Toggle Audio -->
+        <button id="soundBtn" type="button" aria-label="Attiva o disattiva audio"
+            class="p-2.5 rounded-xl bg-black/10 backdrop-blur-[2px] active:scale-90 transition cursor-pointer">
+            <svg id="soundOnIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="soundOffIcon" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+        </button>
+
+        <!-- Pulsante Skin / Guardaroba (visibile in attesa o game over) -->
+        <button id="skinBtn" type="button" aria-label="Scegli Skin T-Rex"
+            class="px-2.5 py-2 rounded-xl bg-black/10 backdrop-blur-[2px] active:scale-90 transition cursor-pointer flex items-center gap-1.5 text-[9px]">
+            <span>SKIN</span>
+        </button>
+    </div>
+
+    <!-- Modale Selezione Skin sbloccabili con Ambre Preistoriche -->
+    <div id="skinModal" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
+        <div id="skinModalCard" class="pixel-modal w-full max-w-sm rounded-2xl border-4 p-4 bg-[#f7f7f7] text-[#535353] border-[#535353]">
+            <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-bold">SKIN T-REX</span>
+                <div class="flex items-center gap-1.5 text-[10px] text-amber-600">
+                    <span>◆</span>
+                    <span id="modalAmberCount">0</span>
+                </div>
+            </div>
+
+            <div id="skinList" class="flex flex-col gap-2 max-h-[60dvh] overflow-y-auto pr-1">
+                <!-- Popolato dinamicamente via JS -->
+            </div>
+
+            <button id="closeSkinModalBtn" type="button"
+                class="mt-4 w-full py-3 rounded-xl border-2 border-current text-[10px] font-bold active:scale-95 transition cursor-pointer">
+                CHIUDI E GIOCA
+            </button>
+        </div>
+    </div>
+
+    <!-- Canvas a schermo intero assoluto (100vw x 100dvh) -->
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        /**
+         * ============================================================================
+         * T-REX RUNNER 2 - VERSIONE COMPLETA VERTICALE FULL-SCREEN
+         * Tutte le funzionalità integrate:
+         * - 100% Full Screen edge-to-edge (100vw x 100dvh) senza barre o zoom
+         * - Controlli Touch puri:
+         *     • TAP -> Salta (2° TAP in aria -> Doppio Salto con nuvoletta!)
+         *     • SCROLL GIÙ -> Abbassati (in aria -> Schianto Preistorico che spacca rocce!)
+         * - 5 Biomi Dinamici con Parallasse a 3 livelli & Meteo dedicato
+         * - Buchi/Crepacci nel terreno + Piattaforme sospese + 8 Ostacoli diversi
+         * - Power-Up (Peperoncino Turbo, Scudo d'Ambra, Magnete Fossile) + Ambre
+         * - 5 Skin sbloccabili con le Ambre raccolte
+         * - Mini-Sfide Rapide + Evento Pioggia di Meteoriti ogni 1000 punti + Aptica
+         * ============================================================================
+         */
+        (function () {
+            'use strict';
+
+            // --- ELEMENTI DOM ---
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const soundBtn = document.getElementById('soundBtn');
+            const soundOnIcon = document.getElementById('soundOnIcon');
+            const soundOffIcon = document.getElementById('soundOffIcon');
+            const skinBtn = document.getElementById('skinBtn');
+            const skinModal = document.getElementById('skinModal');
+            const skinModalCard = document.getElementById('skinModalCard');
+            const skinList = document.getElementById('skinList');
+            const modalAmberCount = document.getElementById('modalAmberCount');
+            const closeSkinModalBtn = document.getElementById('closeSkinModalBtn');
+
+            // --- DIMENSIONI LOGICHE ---
+            const LOGICAL_WIDTH = 360;
+            let LOGICAL_HEIGHT = 640;
+            let GROUND_Y = 470;
+            const PIXEL_SCALE = 2;
+
+            // --- DEFINIZIONE DEI 5 BIOMI ---
+            const BIOMES = [
+                {
+                    id: 'desert',
+                    name: 'DESERTO DEL SOLE',
+                    bg: '#f7f7f7',
+                    fg: '#535353',
+                    accent: '#9e9e9e',
+                    parallax: '#e6e6e6',
+                    cloud: '#dcdcdc',
+                    weather: 'none',
+                    isNightSky: false
+                },
+                {
+                    id: 'canyon',
+                    name: 'CANYON DEL TRAMONTO',
+                    bg: '#fbe6d4',
+                    fg: '#6b2d1a',
+                    accent: '#c86d51',
+                    parallax: '#f0cdb1',
+                    cloud: '#ecc2a4',
+                    weather: 'dust',
+                    isNightSky: false
+                },
+                {
+                    id: 'volcano',
+                    name: 'VALLE VULCANICA',
+                    bg: '#231414',
+                    fg: '#e6c3b5',
+                    accent: '#ff5722',
+                    parallax: '#331d1d',
+                    cloud: '#3d2424',
+                    weather: 'embers',
+                    isNightSky: false
+                },
+                {
+                    id: 'ice',
+                    name: 'ERA GLACIALE',
+                    bg: '#e6f3fa',
+                    fg: '#214761',
+                    accent: '#42a5f5',
+                    parallax: '#cfe6f5',
+                    cloud: '#c2e0f2',
+                    weather: 'snow',
+                    isNightSky: false
+                },
+                {
+                    id: 'night',
+                    name: 'NOTTE STELLATA',
+                    bg: '#181a20',
+                    fg: '#b6beca',
+                    accent: '#788292',
+                    parallax: '#232732',
+                    cloud: '#2e323d',
+                    weather: 'none',
+                    isNightSky: true
+                }
+            ];
+
+            const BIOME_STEP_SCORE = 450;
+
+            // --- SKIN SBLOCCABILI ---
+            const SKINS = [
+                { id: 'classic', name: 'T-REX CLASSICO', desc: 'Il re originale', cost: 0, color: '#535353' },
+                { id: 'cyber', name: 'CYBER-REX', desc: 'Visiera neon futuristica', cost: 25, color: '#00e5ff' },
+                { id: 'skeleton', name: 'REX SCHELETRO', desc: 'Fossile preistorico', cost: 50, color: '#ffffff' },
+                { id: 'ninja', name: 'REX NINJA', desc: 'Fascia rossa al vento', cost: 80, color: '#ef4444' },
+                { id: 'ice', name: 'REX GLACIALE', desc: 'Cristallo artico puro', cost: 120, color: '#38bdf8' }
+            ];
+
+            // --- MINI-SFIDE RAPIDE ---
+            const MISSIONS = [
+                { id: 'ambers', text: 'RACCOGLI 10 AMBRE', target: 10, reward: 15 },
+                { id: 'stomp', text: 'SPACCA 2 ROCCE COL SCHIANTO', target: 2, reward: 20 },
+                { id: 'duck', text: 'SCHIVA 3 OSTACOLI ABBASSANDOTI', target: 3, reward: 15 },
+                { id: 'doubleJump', text: 'USA 4 VOLTE IL DOPPIO SALTO', target: 4, reward: 15 },
+                { id: 'volcano', text: 'RAGGIUNGI VALLE VULCANICA', target: 1, reward: 25 }
+            ];
+
+            // --- MAPPE BITMAP PIXEL-ART ---
+            const SPRITE_MAPS = {
+                dinoStand: [
+                    "...........111111111..",
+                    "..........11111111111.",
+                    "..........111.11111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111......",
+                    "..........1111111111..",
+                    "1.........111111......",
+                    "1........1111111......",
+                    "11......11111111111...",
+                    "111....111111111..1...",
+                    "1111..1111111111......",
+                    "1111111111111111......",
+                    "111111111111111.......",
+                    ".11111111111111.......",
+                    "..111111111111........",
+                    "...1111111111.........",
+                    "....1111..111.........",
+                    "....111....11.........",
+                    "....11.....11.........",
+                    "....11......11........",
+                    "....111.....111.......",
+                    "......................"
+                ],
+                dinoBlink: [
+                    "...........111111111..",
+                    "..........11111111111.",
+                    "..........111111111111",
+                    "..........111...111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111......",
+                    "..........1111111111..",
+                    "1.........111111......",
+                    "1........1111111......",
+                    "11......11111111111...",
+                    "111....111111111..1...",
+                    "1111..1111111111......",
+                    "1111111111111111......",
+                    "111111111111111.......",
+                    ".11111111111111.......",
+                    "..111111111111........",
+                    "...1111111111.........",
+                    "....1111..111.........",
+                    "....111....11.........",
+                    "....11.....11.........",
+                    "....11......11........",
+                    "....111.....111.......",
+                    "......................"
+                ],
+                dinoRun1: [
+                    "...........111111111..",
+                    "..........11111111111.",
+                    "..........111.11111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111......",
+                    "..........1111111111..",
+                    "1.........111111......",
+                    "1........1111111......",
+                    "11......11111111111...",
+                    "111....111111111..1...",
+                    "1111..1111111111......",
+                    "1111111111111111......",
+                    "111111111111111.......",
+                    ".11111111111111.......",
+                    "..111111111111........",
+                    "...1111111111.........",
+                    "....1111..111.........",
+                    "....111....111........",
+                    "....11................",
+                    "....11................",
+                    "....111...............",
+                    "......................"
+                ],
+                dinoRun2: [
+                    "...........111111111..",
+                    "..........11111111111.",
+                    "..........111.11111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111......",
+                    "..........1111111111..",
+                    "1.........111111......",
+                    "1........1111111......",
+                    "11......11111111111...",
+                    "111....111111111..1...",
+                    "1111..1111111111......",
+                    "1111111111111111......",
+                    "111111111111111.......",
+                    ".11111111111111.......",
+                    "..111111111111........",
+                    "...1111111111.........",
+                    "....1111..111.........",
+                    "....1111...11.........",
+                    "...........11.........",
+                    "...........11.........",
+                    "...........111........",
+                    "......................"
+                ],
+                dinoDead: [
+                    "...........111111111..",
+                    "..........111...11111.",
+                    "..........111.1.111111",
+                    "..........111...111111",
+                    "..........111111111111",
+                    "..........111111111111",
+                    "..........111111......",
+                    "..........1111111111..",
+                    "1.........111111......",
+                    "1........1111111......",
+                    "11......11111111111...",
+                    "111....111111111..1...",
+                    "1111..1111111111......",
+                    "1111111111111111......",
+                    "111111111111111.......",
+                    ".11111111111111.......",
+                    "..111111111111........",
+                    "...1111111111.........",
+                    "....1111..111.........",
+                    "....111....11.........",
+                    "....11.....11.........",
+                    "....11......11........",
+                    "....111.....111.......",
+                    "......................"
+                ],
+                dinoDuck1: [
+                    "..................111111111..",
+                    ".................11111111111.",
+                    "1................111.11111111",
+                    "11....11111111111111111111111",
+                    "11111111111111111111111111111",
+                    ".1111111111111111111111......",
+                    "..1111111111111111111111111..",
+                    "...1111111111111111111.......",
+                    ".....1111111111111..1........",
+                    "......1111...111.............",
+                    "......111.....111............",
+                    "......11.....................",
+                    "......111....................",
+                    "............................."
+                ],
+                dinoDuck2: [
+                    "..................111111111..",
+                    ".................11111111111.",
+                    "1................111.11111111",
+                    "11....11111111111111111111111",
+                    "11111111111111111111111111111",
+                    ".1111111111111111111111......",
+                    "..1111111111111111111111111..",
+                    "...1111111111111111111.......",
+                    ".....1111111111111..1........",
+                    "......1111...111.............",
+                    "......1111....11.............",
+                    "..............11.............",
+                    "..............111............",
+                    "............................."
+                ],
+                cactusSmall: [
+                    "....11...",
+                    "...1111..",
+                    "...1111..",
+                    "1..1111..",
+                    "11.1111.1",
+                    "11.1111.1",
+                    "11.1111.1",
+                    "1111111.1",
+                    ".11111111",
+                    "...11111.",
+                    "...1111..",
+                    "...1111..",
+                    "...1111..",
+                    "...1111..",
+                    "...1111..",
+                    "...1111..",
+                    "...1111..",
+                    "...1111.."
+                ],
+                cactusLarge: [
+                    ".....111.....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111..1.",
+                    ".1..11111.111",
+                    "111.11111.111",
+                    "111.11111.111",
+                    "111.11111.111",
+                    "111.11111.111",
+                    "111111111.111",
+                    ".11111111111.",
+                    "....1111111..",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111....",
+                    "....11111...."
+                ],
+                canyonRock: [
+                    ".......111.......",
+                    "......11111......",
+                    "...1..11111..1...",
+                    "..111111.111111..",
+                    ".111111111111111.",
+                    ".1111.11111.1111.",
+                    "11111111111111111",
+                    "11111111.11111111",
+                    "111.111111111.111",
+                    "11111111111111111",
+                    "11111111111111111",
+                    "11111111111111111",
+                    "11111111111111111",
+                    "11111111111111111",
+                    "11111111111111111"
+                ],
+                iceSpike: [
+                    "......1......",
+                    ".....111.....",
+                    ".....1.1.....",
+                    "....11111....",
+                    "....11.11..1.",
+                    "..1.11111.111",
+                    ".11111111.1.1",
+                    ".1.1111111111",
+                    ".111111.11111",
+                    "1111111111111",
+                    "11.1111111111",
+                    "111111111.111",
+                    "1111111111111",
+                    "111111.111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111",
+                    "1111111111111"
+                ],
+                lavaGeyser1: [
+                    ".....1..1.....",
+                    "....11..11....",
+                    "......11......",
+                    "....111111....",
+                    ".....1..1.....",
+                    "....111111....",
+                    "...11111111...",
+                    "...111..111...",
+                    "..1111111111..",
+                    "..1111111111..",
+                    ".111111111111.",
+                    ".11111..11111.",
+                    ".111111111111.",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111"
+                ],
+                lavaGeyser2: [
+                    "......11......",
+                    "....1....1....",
+                    ".....1111.....",
+                    "....11..11....",
+                    ".....1111.....",
+                    "....111111....",
+                    "...11111111...",
+                    "...111..111...",
+                    "..1111111111..",
+                    "..1111111111..",
+                    ".111111111111.",
+                    ".11111..11111.",
+                    ".111111111111.",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111",
+                    "11111111111111"
+                ],
+                ptero1: [
+                    ".........11............",
+                    "........1111...........",
+                    ".......111111..........",
+                    "......11111111.........",
+                    ".....1111111111........",
+                    "....11111111111........",
+                    "...111..11111111.......",
+                    "..111111111111111111...",
+                    ".1111111111111111111111",
+                    "11111111111111111......",
+                    "....111111111111111....",
+                    ".........111111........",
+                    "..........1111.........",
+                    "...........11..........",
+                    ".......................",
+                    ".......................",
+                    ".......................",
+                    "......................."
+                ],
+                ptero2: [
+                    ".......................",
+                    ".......................",
+                    ".......................",
+                    ".......................",
+                    ".......................",
+                    ".......................",
+                    "...111.................",
+                    "..111111111111111111...",
+                    ".1111111111111111111111",
+                    "11111111111111111......",
+                    "....111111111111111....",
+                    ".......11111111........",
+                    ".......111111..........",
+                    ".......1111............",
+                    ".......111.............",
+                    ".......11..............",
+                    ".......1...............",
+                    "......................."
+                ],
+                fireball1: [
+                    "....11111....11.111.",
+                    "..111111111.1111....",
+                    ".1111111111111.1111.",
+                    "1111.111111111111...",
+                    "111111111111111.1111",
+                    "111111111111111111..",
+                    "111111111111111.1111",
+                    "1111.111111111111...",
+                    ".1111111111111.1111.",
+                    "..111111111.1111....",
+                    "....11111....11.111.",
+                    "...................."
+                ],
+                fireball2: [
+                    "....11111......111..",
+                    "..111111111..111.111",
+                    ".1111111111111111...",
+                    "11111111111111..1111",
+                    "1111.1111111111111..",
+                    "111111111111111.1111",
+                    "1111.1111111111111..",
+                    "11111111111111..1111",
+                    ".1111111111111111...",
+                    "..111111111..111.111",
+                    "....11111......111..",
+                    "...................."
+                ],
+                hangingTotem: [
+                    "111111111111111",
+                    ".1111111111111.",
+                    "..11111111111..",
+                    "..111.111.111..",
+                    "..11111111111..",
+                    "..11.11111.11..",
+                    "...111111111...",
+                    "....1111111....",
+                    ".....11111.....",
+                    "......111......",
+                    ".......1.......",
+                    "...............",
+                    "...............",
+                    "...............",
+                    "...............",
+                    "..............."
+                ],
+                // Ambra Preistorica collezionabile (7x9)
+                amber: [
+                    "...1...",
+                    "..111..",
+                    ".11.11.",
+                    "111.111",
+                    "1111111",
+                    "1111111",
+                    ".11111.",
+                    "..111..",
+                    "...1..."
+                ],
+                // Peperoncino Turbo (9x9)
+                chili: [
+                    "......11.",
+                    ".....11..",
+                    "...1111..",
+                    "..11111..",
+                    ".11111...",
+                    ".1111....",
+                    "1111.....",
+                    "111......",
+                    "11......."
+                ],
+                // Scudo d'Ambra Power-Up (9x9)
+                shieldItem: [
+                    ".1111111.",
+                    "111111111",
+                    "111.1.111",
+                    "111111111",
+                    "111111111",
+                    ".1111111.",
+                    ".1111111.",
+                    "..11111..",
+                    "...111..."
+                ],
+                // Magnete Fossile Power-Up (9x9)
+                magnetItem: [
+                    "11.....11",
+                    "11.....11",
+                    "11.....11",
+                    "11.....11",
+                    "11.....11",
+                    "111...111",
+                    ".1111111.",
+                    "..11111..",
+                    "........."
+                ],
+                // Meteorite evento speciale (10x10)
+                meteor: [
+                    ".......111",
+                    "......11.1",
+                    "....11111.",
+                    "...11111..",
+                    ".111111...",
+                    "111.111...",
+                    "1111111...",
+                    "111111....",
+                    ".1111.....",
+                    ".........."
+                ],
+                cloud: [
+                    "........111111..........",
+                    "......1111111111........",
+                    "....111111111111111.....",
+                    "..11111111111111111111..",
+                    ".1111111111111111111111.",
+                    "111111111111111111111111",
+                    ".1111111111111111111111.",
+                    "........................"
+                ],
+                moon: [
+                    "....111111",
+                    "..1111111.",
+                    ".111111...",
+                    ".11111....",
+                    "11111.....",
+                    "1111......",
+                    "1111......",
+                    "111.......",
+                    "111.......",
+                    "111.......",
+                    "111.......",
+                    "111.......",
+                    "111.......",
+                    "1111......",
+                    "1111......",
+                    "11111.....",
+                    ".11111....",
+                    ".111111...",
+                    "..1111111.",
+                    "....111111"
+                ],
+                star: [
+                    "..1..",
+                    "..1..",
+                    "11.11",
+                    "..1..",
+                    "..1.."
+                ],
+                restart: [
+                    "......111111......",
+                    "....1111111111....",
+                    "...111......111...",
+                    "..111........111..",
+                    "..11..........11..",
+                    "111111............",
+                    ".1111.........11..",
+                    "..11..........11..",
+                    "..111........111..",
+                    "...111......111...",
+                    "....1111111111....",
+                    "......111111......",
+                    "..................",
+                    "..................",
+                    "..................",
+                    ".................."
+                ]
+            };
+
+            const BIOME_SPRITES = {};
+            const GLOBAL_SPRITES = {};
+
+            function bakeSprite(bitmap, color, scale = PIXEL_SCALE) {
+                const height = bitmap.length;
+                const width = bitmap[0].length;
+                const off = document.createElement('canvas');
+                off.width = width * scale;
+                off.height = height * scale;
+                const oCtx = off.getContext('2d');
+                oCtx.fillStyle = color;
+
+                for (let y = 0; y < height; y++) {
+                    const row = bitmap[y];
+                    for (let x = 0; x < width; x++) {
+                        if (row[x] === '1') {
+                            oCtx.fillRect(x * scale, y * scale, scale, scale);
+                        }
+                    }
+                }
+                return off;
+            }
+
+            function initSprites() {
+                for (const biome of BIOMES) {
+                    const set = {};
+                    for (const [key, map] of Object.entries(SPRITE_MAPS)) {
+                        const useAccent = (key === 'fireball1' || key === 'fireball2' || key === 'lavaGeyser1' || key === 'lavaGeyser2') && biome.id === 'volcano';
+                        set[key] = bakeSprite(map, useAccent ? biome.accent : biome.fg);
+                    }
+                    set.cloudSprite = bakeSprite(SPRITE_MAPS.cloud, biome.cloud);
+                    BIOME_SPRITES[biome.id] = set;
+                }
+
+                // Sprite colorati globali per collezionabili, power-up e skin speciali
+                GLOBAL_SPRITES.amber = bakeSprite(SPRITE_MAPS.amber, '#f59e0b');
+                GLOBAL_SPRITES.chili = bakeSprite(SPRITE_MAPS.chili, '#ef4444');
+                GLOBAL_SPRITES.shieldItem = bakeSprite(SPRITE_MAPS.shieldItem, '#06b6d4');
+                GLOBAL_SPRITES.magnetItem = bakeSprite(SPRITE_MAPS.magnetItem, '#a855f7');
+                GLOBAL_SPRITES.meteor = bakeSprite(SPRITE_MAPS.meteor, '#ff5722');
+
+                // Sprite ghiaccio per la skin Rex Glaciale
+                GLOBAL_SPRITES.iceDinoStand = bakeSprite(SPRITE_MAPS.dinoStand, '#0284c7');
+                GLOBAL_SPRITES.iceDinoRun1 = bakeSprite(SPRITE_MAPS.dinoRun1, '#0284c7');
+                GLOBAL_SPRITES.iceDinoRun2 = bakeSprite(SPRITE_MAPS.dinoRun2, '#0284c7');
+                GLOBAL_SPRITES.iceDinoDuck1 = bakeSprite(SPRITE_MAPS.dinoDuck1, '#0284c7');
+                GLOBAL_SPRITES.iceDinoDuck2 = bakeSprite(SPRITE_MAPS.dinoDuck2, '#0284c7');
+            }
+
+            // --- SINTETIZZATORE AUDIO 8-BIT & FEEDBACK APTICO ---
+            class SoundFX {
+                constructor() {
+                    this.enabled = true;
+                    this.ctx = null;
+                }
+
+                unlock() {
+                    try {
+                        if (!this.ctx) {
+                            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                            if (AudioCtx) this.ctx = new AudioCtx();
+                        }
+                        if (this.ctx && this.ctx.state === 'suspended') {
+                            this.ctx.resume().catch(() => {});
+                        }
+                    } catch (e) {}
+                }
+
+                vibrate(pattern) {
+                    try {
+                        if (navigator && typeof navigator.vibrate === 'function') {
+                            navigator.vibrate(pattern);
+                        }
+                    } catch (e) {}
+                }
+
+                playTone(freq, duration, type = 'square', offset = 0, gainVal = 0.06) {
+                    if (!this.enabled) return;
+                    try {
+                        this.unlock();
+                        if (!this.ctx) return;
+                        const now = this.ctx.currentTime + offset;
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = type;
+                        osc.frequency.setValueAtTime(freq, now);
+                        gain.gain.setValueAtTime(gainVal, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(now);
+                        osc.stop(now + duration);
+                    } catch (e) {}
+                }
+
+                jump() {
+                    this.vibrate(12);
+                    this.playTone(520, 0.09, 'square', 0, 0.055);
+                    this.playTone(760, 0.08, 'square', 0.04, 0.05);
+                }
+
+                doubleJump() {
+                    this.vibrate(16);
+                    this.playTone(680, 0.08, 'square', 0, 0.06);
+                    this.playTone(1040, 0.11, 'square', 0.04, 0.06);
+                }
+
+                stompSmash() {
+                    this.vibrate(28);
+                    this.playTone(220, 0.07, 'sawtooth', 0, 0.08);
+                    this.playTone(140, 0.12, 'square', 0.05, 0.08);
+                }
+
+                collectAmber() {
+                    this.vibrate(10);
+                    this.playTone(1046.5, 0.07, 'triangle', 0, 0.06);
+                    this.playTone(1567.98, 0.12, 'triangle', 0.05, 0.06);
+                }
+
+                powerUp() {
+                    this.vibrate([15, 20, 25]);
+                    this.playTone(523.25, 0.08, 'square', 0, 0.06);
+                    this.playTone(783.99, 0.08, 'square', 0.07, 0.06);
+                    this.playTone(1046.50, 0.18, 'square', 0.14, 0.07);
+                }
+
+                shieldSave() {
+                    this.vibrate([25, 25, 40]);
+                    this.playTone(660, 0.1, 'triangle', 0, 0.08);
+                    this.playTone(440, 0.18, 'triangle', 0.08, 0.08);
+                }
+
+                scoreMilestone() {
+                    this.playTone(987.77, 0.08, 'square', 0, 0.055);
+                    this.playTone(1318.51, 0.22, 'square', 0.08, 0.055);
+                }
+
+                biomeChange() {
+                    this.playTone(587.33, 0.09, 'triangle', 0, 0.065);
+                    this.playTone(880.00, 0.12, 'triangle', 0.08, 0.065);
+                    this.playTone(1174.66, 0.22, 'triangle', 0.17, 0.065);
+                }
+
+                gameOver() {
+                    this.vibrate([45, 35, 75]);
+                    this.playTone(300, 0.09, 'square', 0, 0.07);
+                    this.playTone(210, 0.18, 'square', 0.09, 0.07);
+                }
+            }
+
+            const sfx = new SoundFX();
+
+            // --- STATO PERSISTENTE (RECORD, AMBRE, SKIN, MISSIONI) ---
+            let saveData = {
+                highScore: 0,
+                totalAmbers: 0,
+                unlockedSkins: ['classic'],
+                equippedSkin: 'classic',
+                missionIndex: 0
+            };
+
+            function loadSaveData() {
+                try {
+                    const raw = localStorage.getItem('trex_runner_2_full_save');
+                    if (raw) {
+                        const p = JSON.parse(raw);
+                        saveData.highScore = p.highScore || 0;
+                        saveData.totalAmbers = p.totalAmbers || 0;
+                        saveData.unlockedSkins = Array.isArray(p.unlockedSkins) ? p.unlockedSkins : ['classic'];
+                        saveData.equippedSkin = p.equippedSkin || 'classic';
+                        saveData.missionIndex = typeof p.missionIndex === 'number' ? p.missionIndex : 0;
+                    }
+                } catch (e) {}
+            }
+
+            function writeSaveData() {
+                try {
+                    localStorage.setItem('trex_runner_2_full_save', JSON.stringify(saveData));
+                } catch (e) {}
+            }
+
+            // --- STATO DEL GIOCO ---
+            const STATE = {
+                WAITING: 'WAITING',
+                INTRO: 'INTRO',
+                RUNNING: 'RUNNING',
+                GAME_OVER: 'GAME_OVER'
+            };
+
+            let gameState = STATE.WAITING;
+            let gameOverCooldown = 0;
+            let currentBiomeIndex = 0;
+            let biomeBannerTimer = 0;
+
+            let distanceScore = 0;
+            let milestoneFlashTimer = 0;
+            let lastMilestone = 0;
+
+            // Velocità e fisica
+            const BASE_SPEED = 4.4;
+            const MAX_SPEED = 10.8;
+            const ACCELERATION = 0.00095;
+            let currentSpeed = BASE_SPEED;
+            let groundRevealX = 80;
+
+            // Power-up e stati speciali
+            let hasShield = false;
+            let turboTimer = 0;
+            let magnetTimer = 0;
+            let invulnTimer = 0;
+
+            // Evento Pioggia di Meteoriti ogni 1000 punti
+            let meteorEventTimer = 0;
+            let nextMeteorScore = 1000;
+            let meteorSpawnTimer = 0;
+
+            // Effetti visivi & Camera Shake
+            let shakeTimer = 0;
+            let shakeIntensity = 0;
+            let floatingPopups = []; // Testi volanti (+50, +15 AMBRE, SCUDO!)
+            let particles = [];
+
+            // Missione corrente
+            let missionProgress = 0;
+            let missionBannerTimer = 0;
+            let missionBannerText = '';
+
+            // Giocatore (T-Rex)
+            const dino = {
+                x: 32,
+                y: GROUND_Y - 46,
+                width: 44,
+                height: 46,
+                vy: 0,
+                gravity: 0.62,
+                jumpForce: -11.4,
+                doubleJumpForce: -9.8,
+                isJumping: false,
+                jumpCount: 0,
+                jumpHeld: false,
+                jumpHoldTimer: 0,
+                isDucking: false,
+                duckHoldTimer: 0,
+                isStomping: false,
+                isFallingInPit: false,
+                onPlatform: false,
+                animTimer: 0,
+                animFrame: 0,
+                blinkTimer: 0,
+                isBlinking: false
+            };
+
+            // Entità ambientali e di gioco
+            let obstacles = [];
+            let pits = [];
+            let platforms = [];
+            let collectibles = [];
+            let meteors = [];
+            let clouds = [];
+            let stars = [];
+            let groundPebbles = [];
+            let weatherParticles = [];
+            let parallaxOffset = 0;
+            let nextObstacleGap = 0;
+            let moonX = LOGICAL_WIDTH - 65;
+
+            function triggerShake(duration = 0.16, intensity = 3.5) {
+                shakeTimer = duration;
+                shakeIntensity = intensity;
+            }
+
+            function spawnPopup(text, x, y, color = null) {
+                floatingPopups.push({
+                    text,
+                    x,
+                    y,
+                    vy: -28,
+                    life: 0.95,
+                    color
+                });
+            }
+
+            function spawnParticles(x, y, count, color, speedScale = 1) {
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const spd = (1.2 + Math.random() * 3.2) * speedScale;
+                    particles.push({
+                        x,
+                        y,
+                        vx: Math.cos(angle) * spd,
+                        vy: Math.sin(angle) * spd - 1.5,
+                        size: Math.random() < 0.5 ? 2 : 4,
+                        life: 0.35 + Math.random() * 0.25,
+                        color
+                    });
+                }
+            }
+
+            // --- GESTIONE MISSIONI ---
+            function getCurrentMission() {
+                return MISSIONS[saveData.missionIndex % MISSIONS.length];
+            }
+
+            function advanceMission(type, amount = 1) {
+                if (gameState !== STATE.RUNNING) return;
+                const m = getCurrentMission();
+                if (m.id !== type) return;
+
+                missionProgress += amount;
+                if (missionProgress >= m.target) {
+                    saveData.totalAmbers += m.reward;
+                    saveData.missionIndex = (saveData.missionIndex + 1) % MISSIONS.length;
+                    writeSaveData();
+                    missionProgress = 0;
+                    missionBannerText = `SFIDA OK! +${m.reward} AMBRE`;
+                    missionBannerTimer = 2.6;
+                    sfx.powerUp();
+                    spawnPopup(`+${m.reward} AMBRE!`, dino.x + 25, dino.y - 16, '#f59e0b');
+                }
+            }
+
+            // --- APPLICA TEMA BIOMA ---
+            function applyBiomeUI(biome) {
+                document.documentElement.style.backgroundColor = biome.bg;
+                document.body.style.backgroundColor = biome.bg;
+                document.body.style.color = biome.fg;
+                soundBtn.style.color = biome.fg;
+                skinBtn.style.color = biome.fg;
+            }
+
+            function initEnvironment() {
+                groundPebbles = [];
+                for (let x = 0; x < LOGICAL_WIDTH + 60; x += 14) {
+                    groundPebbles.push({
+                        x: x,
+                        yOffset: Math.random() < 0.6 ? 4 : 8,
+                        w: Math.random() < 0.35 ? 6 : 2
+                    });
+                }
+
+                clouds = [
+                    { x: 75, y: 105, speedFactor: 0.22 },
+                    { x: 230, y: 78, speedFactor: 0.17 },
+                    { x: 350, y: 130, speedFactor: 0.25 }
+                ];
+
+                stars = [];
+                for (let i = 0; i < 16; i++) {
+                    stars.push({
+                        x: Math.random() * LOGICAL_WIDTH,
+                        y: 45 + Math.random() * 165,
+                        phase: Math.random() * Math.PI * 2
+                    });
+                }
+
+                weatherParticles = [];
+                for (let i = 0; i < 24; i++) {
+                    weatherParticles.push({
+                        x: Math.random() * LOGICAL_WIDTH,
+                        y: Math.random() * GROUND_Y,
+                        size: Math.random() < 0.4 ? 3 : 2,
+                        speedX: 0.8 + Math.random() * 1.4,
+                        speedY: 0.5 + Math.random() * 1.2
+                    });
+                }
+            }
+
+            // --- CONTROLLI E INPUT ---
+            function startJump() {
+                if (!skinModal.classList.contains('hidden')) return;
+                if (gameState === STATE.GAME_OVER) return;
+
+                if (gameState === STATE.WAITING) {
+                    gameState = STATE.INTRO;
+                    sfx.jump();
+                    dino.vy = dino.jumpForce;
+                    dino.isJumping = true;
+                    dino.jumpCount = 1;
+                    dino.jumpHeld = true;
+                    dino.jumpHoldTimer = 0;
+                    spawnParticles(dino.x + 20, GROUND_Y - 2, 6, BIOMES[currentBiomeIndex].fg, 0.7);
+                    return;
+                }
+
+                // Primo salto da terra o da piattaforma
+                if (!dino.isJumping) {
+                    sfx.jump();
+                    const baseY = dino.y + 46;
+                    dino.vy = dino.jumpForce;
+                    dino.isJumping = true;
+                    dino.onPlatform = false;
+                    dino.isDucking = false;
+                    dino.isStomping = false;
+                    dino.duckHoldTimer = 0;
+                    dino.jumpCount = 1;
+                    dino.jumpHeld = true;
+                    dino.jumpHoldTimer = 0;
+                    spawnParticles(dino.x + 20, baseY, 6, BIOMES[currentBiomeIndex].fg, 0.7);
+                }
+                // Doppio salto in aria!
+                else if (dino.jumpCount < 2 && !dino.isFallingInPit) {
+                    sfx.doubleJump();
+                    dino.vy = dino.doubleJumpForce;
+                    dino.jumpCount = 2;
+                    dino.isStomping = false;
+                    dino.jumpHeld = true;
+                    dino.jumpHoldTimer = 0;
+                    advanceMission('doubleJump', 1);
+                    // Nuvoletta pixel-art sotto le zampe
+                    spawnParticles(dino.x + 22, dino.y + 44, 10, BIOMES[currentBiomeIndex].accent, 0.9);
+                }
+            }
+
+            function endJump() {
+                dino.jumpHeld = false;
+            }
+
+            function triggerDuckOrStomp(fromTouchScroll = false) {
+                if (gameState !== STATE.RUNNING && gameState !== STATE.INTRO) {
+                    dino.isDucking = false;
+                    return;
+                }
+
+                // Se in aria -> attiva lo Schianto Preistorico (Stomp)!
+                if (dino.isJumping && !dino.isFallingInPit) {
+                    dino.isStomping = true;
+                    dino.vy = 14.5;
+                    dino.isDucking = false;
+                    return;
+                }
+
+                // A terra -> abbassati
+                dino.isDucking = true;
+                if (fromTouchScroll) {
+                    dino.duckHoldTimer = 0.58;
+                }
+            }
+
+            function resetGame() {
+                gameState = STATE.RUNNING;
+                currentBiomeIndex = 0;
+                biomeBannerTimer = 0;
+                applyBiomeUI(BIOMES[0]);
+
+                distanceScore = 0;
+                lastMilestone = 0;
+                milestoneFlashTimer = 0;
+                currentSpeed = BASE_SPEED;
+                groundRevealX = LOGICAL_WIDTH;
+
+                hasShield = false;
+                turboTimer = 0;
+                magnetTimer = 0;
+                invulnTimer = 0;
+                meteorEventTimer = 0;
+                nextMeteorScore = 1000;
+                missionProgress = 0;
+
+                dino.y = GROUND_Y - 46;
+                dino.vy = 0;
+                dino.isJumping = false;
+                dino.jumpCount = 0;
+                dino.isDucking = false;
+                dino.duckHoldTimer = 0;
+                dino.isStomping = false;
+                dino.isFallingInPit = false;
+                dino.onPlatform = false;
+                dino.jumpHeld = false;
+
+                obstacles = [];
+                pits = [];
+                platforms = [];
+                collectibles = [];
+                meteors = [];
+                particles = [];
+                floatingPopups = [];
+                nextObstacleGap = 180;
+            }
+
+            // Eventi Tastiera
+            window.addEventListener('keydown', (e) => {
+                if (!skinModal.classList.contains('hidden')) {
+                    if (e.code === 'Escape') closeSkinModal();
+                    return;
+                }
+                if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
+                    e.preventDefault();
+                }
+
+                if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+                    if (gameState === STATE.GAME_OVER && gameOverCooldown <= 0) {
+                        resetGame();
+                    } else if (!e.repeat) {
+                        startJump();
+                    }
+                } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+                    if (!e.repeat) triggerDuckOrStomp(false);
+                } else if (e.code === 'Enter' && gameState === STATE.GAME_OVER && gameOverCooldown <= 0) {
+                    resetGame();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+                    endJump();
+                } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+                    dino.isDucking = false;
+                }
+            });
+
+            // --- GESTIONE TOUCH NATIVA: TAP -> SALTA/DOPPIO SALTO | SCROLL GIÙ -> ABBASSATI/SCHIANTO ---
+            let touchStartY = 0;
+            let touchMovedDown = false;
+
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (!skinModal.classList.contains('hidden')) return;
+                sfx.unlock();
+
+                if (e.touches.length > 0) {
+                    touchStartY = e.touches[0].clientY;
+                    touchMovedDown = false;
+                }
+
+                if (gameState === STATE.GAME_OVER) {
+                    if (gameOverCooldown <= 0) resetGame();
+                } else {
+                    startJump();
+                }
+            }, { passive: false });
+
+            canvas.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                if (!skinModal.classList.contains('hidden')) return;
+                if (e.touches.length > 0 && !touchMovedDown) {
+                    const deltaY = e.touches[0].clientY - touchStartY;
+                    if (deltaY > 22) {
+                        touchMovedDown = true;
+                        endJump();
+                        triggerDuckOrStomp(true);
+                    }
+                }
+            }, { passive: false });
+
+            canvas.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                endJump();
+                if (!touchMovedDown && dino.duckHoldTimer <= 0) {
+                    dino.isDucking = false;
+                }
+            }, { passive: false });
+
+            // Supporto Mouse su PC
+            canvas.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                if (!skinModal.classList.contains('hidden')) return;
+                sfx.unlock();
+                if (gameState === STATE.GAME_OVER) {
+                    if (gameOverCooldown <= 0) resetGame();
+                } else {
+                    startJump();
+                }
+            });
+
+            window.addEventListener('mouseup', () => {
+                endJump();
+            });
+
+            // Pulsante Toggle Audio
+            soundBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                sfx.enabled = !sfx.enabled;
+                if (sfx.enabled) {
+                    soundOnIcon.classList.remove('hidden');
+                    soundOffIcon.classList.add('hidden');
+                    sfx.jump();
+                } else {
+                    soundOnIcon.classList.add('hidden');
+                    soundOffIcon.classList.remove('hidden');
+                }
+            });
+
+            // --- GESTIONE MODALE SKIN ---
+            function renderSkinModal() {
+                const biome = BIOMES[currentBiomeIndex];
+                skinModalCard.style.backgroundColor = biome.bg;
+                skinModalCard.style.color = biome.fg;
+                skinModalCard.style.borderColor = biome.fg;
+                modalAmberCount.textContent = saveData.totalAmbers;
+
+                skinList.innerHTML = '';
+                SKINS.forEach(skin => {
+                    const unlocked = saveData.unlockedSkins.includes(skin.id);
+                    const equipped = saveData.equippedSkin === skin.id;
+
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between p-2.5 rounded-xl border-2 border-current/25';
+
+                    let actionHtml = '';
+                    if (equipped) {
+                        actionHtml = `<span class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-600 text-[8px]">IN USO</span>`;
+                    } else if (unlocked) {
+                        actionHtml = `<button type="button" data-equip="${skin.id}" class="px-2.5 py-1.5 rounded-lg border border-current text-[8px] cursor-pointer active:scale-95">USA</button>`;
+                    } else {
+                        const canBuy = saveData.totalAmbers >= skin.cost;
+                        actionHtml = `<button type="button" data-buy="${skin.id}" class="px-2.5 py-1.5 rounded-lg ${canBuy ? 'bg-amber-500 text-white' : 'opacity-40 border border-current'} text-[8px] cursor-pointer active:scale-95">◆ ${skin.cost}</button>`;
+                    }
+
+                    row.innerHTML = `
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-4 h-4 rounded-sm inline-block border border-current/40" style="background:${skin.color}"></span>
+                            <div>
+                                <div class="text-[9px] font-bold">${skin.name}</div>
+                                <div class="text-[7px] opacity-70 mt-0.5">${skin.desc}</div>
+                            </div>
+                        </div>
+                        ${actionHtml}
+                    `;
+                    skinList.appendChild(row);
+                });
+
+                skinList.querySelectorAll('[data-equip]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        saveData.equippedSkin = btn.dataset.equip;
+                        writeSaveData();
+                        sfx.collectAmber();
+                        renderSkinModal();
+                    });
+                });
+
+                skinList.querySelectorAll('[data-buy]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const skinObj = SKINS.find(s => s.id === btn.dataset.buy);
+                        if (skinObj && saveData.totalAmbers >= skinObj.cost) {
+                            saveData.totalAmbers -= skinObj.cost;
+                            saveData.unlockedSkins.push(skinObj.id);
+                            saveData.equippedSkin = skinObj.id;
+                            writeSaveData();
+                            sfx.powerUp();
+                            renderSkinModal();
+                        }
+                    });
+                });
+            }
+
+            function openSkinModal() {
+                renderSkinModal();
+                skinModal.classList.remove('hidden');
+                skinModal.classList.add('flex');
+            }
+
+            function closeSkinModal() {
+                skinModal.classList.add('hidden');
+                skinModal.classList.remove('flex');
+            }
+
+            skinBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openSkinModal();
+            });
+
+            closeSkinModalBtn.addEventListener('click', closeSkinModal);
+
+            // --- SPAWN COLLEZIONABILI & POWER-UP ---
+            // Genera un arco parabolico centrato su un ostacolo o crepaccio
+            function spawnAmberArc(centerX, baseArcY, count = 3, spacing = 22, arcHeight = 20) {
+                const startX = centerX - ((count - 1) * spacing) / 2;
+                for (let i = 0; i < count; i++) {
+                    const norm = count === 1 ? 0 : (i / (count - 1)) * 2 - 1;
+                    const yOffset = (1 - norm * norm) * arcHeight;
+                    collectibles.push({
+                        type: 'amber',
+                        x: Math.round(startX + i * spacing),
+                        y: Math.round(baseArcY - yOffset),
+                        width: 14,
+                        height: 18
+                    });
+                }
+            }
+
+            // Genera una fila dritta (ideale sopra piattaforme o rasoterra sotto i totem)
+            function spawnAmberLine(startX, y, count = 3, spacing = 20) {
+                for (let i = 0; i < count; i++) {
+                    collectibles.push({
+                        type: 'amber',
+                        x: Math.round(startX + i * spacing),
+                        y: Math.round(y),
+                        width: 14,
+                        height: 18
+                    });
+                }
+            }
+
+            function maybeSpawnPowerUp(x, y) {
+                const r = Math.random();
+                if (r < 0.09) {
+                    const types = ['chili', 'shieldItem', 'magnetItem'];
+                    const chosen = types[Math.floor(Math.random() * types.length)];
+                    collectibles.push({
+                        type: chosen,
+                        x,
+                        y,
+                        width: 18,
+                        height: 18
+                    });
+                }
+            }
+
+            // --- GENERAZIONE OSTACOLI, BUCHI E PIATTAFORME SOSPESE ---
+            function spawnObstacle() {
+                const score = Math.floor(distanceScore);
+                const biome = BIOMES[currentBiomeIndex];
+                const roll = Math.random();
+                const spawnX = LOGICAL_WIDTH + 18;
+
+                // 1) BUCHI / CREPACCI NEL TERRENO (dopo 80 punti)
+                if (score >= 80 && roll < 0.20) {
+                    const pitWidth = Math.min(82, Math.round(46 + currentSpeed * 3.0));
+                    pits.push({
+                        x: spawnX,
+                        width: pitWidth
+                    });
+                    // Arco calibrato sulla parabola del salto sopra il crepaccio
+                    spawnAmberArc(spawnX + pitWidth / 2, GROUND_Y - 74, 3, 22, 22);
+
+                    const minGap = Math.floor(currentSpeed * 42 + pitWidth + 145);
+                    nextObstacleGap = minGap + Math.random() * 85;
+                    return;
+                }
+
+                // 2) PIATTAFORME SOSPESE (dopo 130 punti)
+                if (score >= 130 && roll < 0.37) {
+                    const platWidth = 88;
+                    const platY = GROUND_Y - 56;
+                    platforms.push({
+                        x: spawnX,
+                        y: platY,
+                        width: platWidth,
+                        height: 10
+                    });
+
+                    // Fila orizzontale ad altezza corsa sopra la piattaforma
+                    spawnAmberLine(spawnX + 16, platY - 24, 3, 22);
+                    maybeSpawnPowerUp(spawnX + platWidth + 24, platY - 28);
+
+                    // Opzionale: piccolo cactus sotto la piattaforma
+                    if (Math.random() < 0.55) {
+                        obstacles.push({
+                            type: 'cactusSmall',
+                            count: 1,
+                            x: spawnX + 34,
+                            y: GROUND_Y - 34,
+                            unitWidth: 18,
+                            width: 18,
+                            height: 36,
+                            breakable: true
+                        });
+                    }
+
+                    const minGap = Math.floor(currentSpeed * 42 + platWidth + 140);
+                    nextObstacleGap = minGap + Math.random() * 85;
+                    return;
+                }
+
+                // 3) OSTACOLI AEREI O SOSPESI (dopo 180 punti)
+                if (score >= 180 && roll < 0.62) {
+                    const airRoll = Math.random();
+
+                    if (airRoll < 0.36) {
+                        // Monolite Sospeso: fila rasoterra da prendere abbassandosi
+                        obstacles.push({
+                            type: 'hangingTotem',
+                            x: spawnX,
+                            y: GROUND_Y - 62,
+                            width: 30,
+                            height: 32,
+                            breakable: false
+                        });
+                        spawnAmberLine(spawnX - 4, GROUND_Y - 20, 3, 18);
+                    } else if (biome.id === 'volcano' && airRoll < 0.72) {
+                        const heights = [GROUND_Y - 34, GROUND_Y - 56];
+                        const chosenY = heights[Math.floor(Math.random() * heights.length)];
+                        obstacles.push({
+                            type: 'fireball',
+                            x: spawnX,
+                            y: chosenY,
+                            width: 40,
+                            height: 24,
+                            animTimer: 0,
+                            animFrame: 0,
+                            breakable: false
+                        });
+                        if (chosenY === GROUND_Y - 56) {
+                            spawnAmberLine(spawnX + 2, GROUND_Y - 20, 2, 20);
+                        } else {
+                            spawnAmberArc(spawnX + 20, GROUND_Y - 76, 2, 22, 16);
+                        }
+                    } else {
+                        const heights = [GROUND_Y - 36, GROUND_Y - 58, GROUND_Y - 86];
+                        const chosenY = heights[Math.floor(Math.random() * heights.length)];
+                        obstacles.push({
+                            type: 'ptero',
+                            x: spawnX,
+                            y: chosenY,
+                            width: 46,
+                            height: 36,
+                            animTimer: 0,
+                            animFrame: 0,
+                            breakable: false
+                        });
+                        if (chosenY === GROUND_Y - 58) {
+                            // Volo medio: premia chi scivola sotto
+                            spawnAmberLine(spawnX + 4, GROUND_Y - 20, 2, 20);
+                        } else if (chosenY === GROUND_Y - 36) {
+                            // Volo basso: premia chi salta sopra
+                            spawnAmberArc(spawnX + 23, GROUND_Y - 78, 2, 22, 16);
+                        }
+                    }
+
+                    const minGap = Math.floor(currentSpeed * 42 + 165);
+                    nextObstacleGap = minGap + Math.random() * 95;
+                    return;
+                }
+
+                // 4) OSTACOLI A TERRA SPECIFICI PER BIOMA
+                let obsWidth = 26;
+                let obsHeight = 36;
+
+                if (biome.id === 'canyon' && Math.random() < 0.55) {
+                    obsWidth = 34;
+                    obsHeight = 30;
+                    obstacles.push({
+                        type: 'canyonRock',
+                        count: 1,
+                        x: spawnX,
+                        y: GROUND_Y - 28,
+                        unitWidth: 34,
+                        width: obsWidth,
+                        height: obsHeight,
+                        breakable: true
+                    });
+                } else if (biome.id === 'volcano' && Math.random() < 0.6) {
+                    obsWidth = 28;
+                    obsHeight = 40;
+                    obstacles.push({
+                        type: 'lavaGeyser',
+                        count: 1,
+                        x: spawnX,
+                        y: GROUND_Y - 38,
+                        unitWidth: 28,
+                        width: obsWidth,
+                        height: obsHeight,
+                        animTimer: 0,
+                        animFrame: 0,
+                        breakable: false
+                    });
+                } else if (biome.id === 'ice' && Math.random() < 0.6) {
+                    const count = Math.random() < 0.45 ? 2 : 1;
+                    obsWidth = 26 * count;
+                    obsHeight = 48;
+                    obstacles.push({
+                        type: 'iceSpike',
+                        count: count,
+                        x: spawnX,
+                        y: GROUND_Y - 46,
+                        unitWidth: 26,
+                        width: obsWidth,
+                        height: obsHeight,
+                        breakable: true
+                    });
+                } else {
+                    const isLarge = score > 120 && Math.random() < 0.45;
+                    const maxCount = currentSpeed > 7.2 ? 3 : 2;
+                    const count = 1 + Math.floor(Math.random() * maxCount);
+                    const unitW = isLarge ? 26 : 18;
+                    const unitH = isLarge ? 50 : 36;
+                    obsWidth = unitW * count;
+                    obsHeight = unitH;
+
+                    obstacles.push({
+                        type: isLarge ? 'cactusLarge' : 'cactusSmall',
+                        count: count,
+                        x: spawnX,
+                        y: GROUND_Y - unitH + 2,
+                        unitWidth: unitW,
+                        width: obsWidth,
+                        height: obsHeight,
+                        breakable: true
+                    });
+                }
+
+                // Ambre posizionate lungo la curva di salto o in quota da Doppio Salto
+                const rewardRoll = Math.random();
+                if (rewardRoll < 0.58) {
+                    const jumpPeakY = obsHeight >= 45 ? GROUND_Y - 82 : GROUND_Y - 68;
+                    spawnAmberArc(spawnX + obsWidth / 2, jumpPeakY, 3, 20, 18);
+                } else if (rewardRoll < 0.74 && score >= 140) {
+                    // Bonus alto raggiungibile con il Doppio Salto
+                    spawnAmberArc(spawnX + obsWidth / 2 + 12, GROUND_Y - 114, 2, 22, 12);
+                } else {
+                    maybeSpawnPowerUp(spawnX + obsWidth / 2, GROUND_Y - 76);
+                }
+
+                const minGap = Math.floor(currentSpeed * 42 + 160);
+                nextObstacleGap = minGap + Math.random() * 95;
+            }
+
+            // --- CONTROLLO COLLISIONI ---
+            function checkCollision(a, b) {
+                return (
+                    a.x < b.x + b.width &&
+                    a.x + a.width > b.x &&
+                    a.y < b.y + b.height &&
+                    a.y + a.height > b.y
+                );
+            }
+
+            function triggerCrash(intScore) {
+                gameState = STATE.GAME_OVER;
+                gameOverCooldown = 0.35;
+                dino.isDucking = false;
+                dino.duckHoldTimer = 0;
+                dino.isStomping = false;
+                sfx.gameOver();
+                triggerShake(0.28, 5);
+                if (intScore > saveData.highScore) {
+                    saveData.highScore = intScore;
+                }
+                writeSaveData();
+            }
+
+            // --- AGGIORNAMENTO LOGICA DI GIOCO ---
+            function update(dt) {
+                const step = dt * 60;
+                const biome = BIOMES[currentBiomeIndex];
+
+                if (gameOverCooldown > 0) gameOverCooldown -= dt;
+                if (shakeTimer > 0) shakeTimer -= dt;
+
+                // Aggiornamento particelle e popup sempre attivo
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx * step;
+                    p.y += p.vy * step;
+                    p.vy += 0.25 * step;
+                    p.life -= dt;
+                    if (p.life <= 0) particles.splice(i, 1);
+                }
+
+                for (let i = floatingPopups.length - 1; i >= 0; i--) {
+                    const fp = floatingPopups[i];
+                    fp.y += fp.vy * dt;
+                    fp.life -= dt;
+                    if (fp.life <= 0) floatingPopups.splice(i, 1);
+                }
+
+                // Battito ciglia in attesa
+                if (gameState === STATE.WAITING) {
+                    dino.blinkTimer += dt;
+                    if (!dino.isBlinking && dino.blinkTimer > 3.2) {
+                        dino.isBlinking = true;
+                        dino.blinkTimer = 0;
+                    } else if (dino.isBlinking && dino.blinkTimer > 0.16) {
+                        dino.isBlinking = false;
+                        dino.blinkTimer = 0;
+                    }
+                    return;
+                }
+
+                if (gameState === STATE.GAME_OVER) {
+                    if (dino.isFallingInPit && dino.y < GROUND_Y + 6) {
+                        dino.y += 8.5 * step;
+                    }
+                    return;
+                }
+
+                // Srotolamento terreno in INTRO
+                if (gameState === STATE.INTRO) {
+                    groundRevealX += 20 * step;
+                    if (groundRevealX >= LOGICAL_WIDTH) {
+                        groundRevealX = LOGICAL_WIDTH;
+                        if (!dino.isJumping) {
+                            gameState = STATE.RUNNING;
+                        }
+                    }
+                }
+
+                // Timer abbassamento touch
+                if (dino.duckHoldTimer > 0) {
+                    dino.duckHoldTimer -= dt;
+                    if (dino.duckHoldTimer <= 0) {
+                        dino.isDucking = false;
+                    }
+                }
+
+                // Fisica Salto, Doppio Salto, Schianto & Piattaforme
+                const prevFeetY = dino.y + 46;
+
+                if (dino.isJumping) {
+                    if (dino.jumpHeld && dino.jumpHoldTimer < 0.14 && dino.vy < 0 && !dino.isStomping) {
+                        dino.jumpHoldTimer += dt;
+                        dino.vy += (dino.gravity * 0.42) * step;
+                    } else {
+                        dino.vy += dino.gravity * step;
+                    }
+
+                    dino.y += dino.vy * step;
+                    const currFeetY = dino.y + 46;
+
+                    // Verifica atterraggio su una Piattaforma Sospesa
+                    let landedOnPlatform = false;
+                    if (dino.vy >= 0) {
+                        for (let i = 0; i < platforms.length; i++) {
+                            const plat = platforms[i];
+                            const withinX = (dino.x + 30 > plat.x) && (dino.x + 12 < plat.x + plat.width);
+                            if (withinX && prevFeetY <= plat.y + 8 && currFeetY >= plat.y) {
+                                dino.y = plat.y - 46;
+                                dino.vy = 0;
+                                dino.isJumping = false;
+                                dino.jumpCount = 0;
+                                dino.jumpHeld = false;
+                                dino.onPlatform = true;
+                                landedOnPlatform = true;
+                                if (dino.isStomping) {
+                                    dino.isStomping = false;
+                                    triggerShake(0.14, 3);
+                                    spawnParticles(dino.x + 22, plat.y, 8, biome.fg, 0.8);
+                                }
+                                break;
+                            }
+                        }
+                    }
+
+                    // Atterraggio al suolo
+                    const groundLevel = GROUND_Y - 46;
+                    if (!landedOnPlatform && dino.y >= groundLevel) {
+                        dino.y = groundLevel;
+                        dino.vy = 0;
+                        dino.isJumping = false;
+                        dino.onPlatform = false;
+                        dino.jumpCount = 0;
+                        dino.jumpHeld = false;
+                        if (dino.isStomping) {
+                            dino.isStomping = false;
+                            triggerShake(0.15, 3.2);
+                            spawnParticles(dino.x + 22, GROUND_Y, 10, biome.fg, 0.9);
+                        }
+                        if (gameState === STATE.INTRO && groundRevealX >= LOGICAL_WIDTH) {
+                            gameState = STATE.RUNNING;
+                        }
+                    }
+                } else if (dino.onPlatform) {
+                    // Verifica se il T-Rex ha superato il bordo della piattaforma
+                    let stillSupported = false;
+                    for (let i = 0; i < platforms.length; i++) {
+                        const plat = platforms[i];
+                        const withinX = (dino.x + 30 > plat.x) && (dino.x + 12 < plat.x + plat.width);
+                        if (withinX && Math.abs((dino.y + 46) - plat.y) <= 4) {
+                            stillSupported = true;
+                            break;
+                        }
+                    }
+                    if (!stillSupported) {
+                        dino.onPlatform = false;
+                        dino.isJumping = true;
+                        dino.jumpCount = 1;
+                    }
+                }
+
+                // Animazione corsa & particelle sotto le zampe
+                if (!dino.isJumping) {
+                    const prevFrame = dino.animFrame;
+                    dino.animTimer += dt * (currentSpeed / BASE_SPEED);
+                    if (dino.animTimer >= 0.085) {
+                        dino.animTimer = 0;
+                        dino.animFrame = dino.animFrame === 0 ? 1 : 0;
+                        if (prevFrame !== dino.animFrame && gameState === STATE.RUNNING) {
+                            const footY = dino.y + 45;
+                            const footColor = turboTimer > 0 ? '#ef4444' : biome.accent;
+                            spawnParticles(dino.x + 16, footY, 2, footColor, 0.45);
+                        }
+                    }
+                }
+
+                if (gameState === STATE.RUNNING) {
+                    // Timer Power-Up
+                    if (turboTimer > 0) turboTimer -= dt;
+                    if (magnetTimer > 0) magnetTimer -= dt;
+                    if (invulnTimer > 0) invulnTimer -= dt;
+
+                    if (currentSpeed < MAX_SPEED) {
+                        currentSpeed += ACCELERATION * step;
+                    }
+
+                    // Velocità effettiva (aumentata con Peperoncino Turbo!)
+                    const effectiveSpeed = turboTimer > 0 ? currentSpeed * 1.48 : currentSpeed;
+
+                    distanceScore += effectiveSpeed * 0.055 * step;
+                    const intScore = Math.floor(distanceScore);
+
+                    // Traguardo 100 punti
+                    const currentHundred = Math.floor(intScore / 100);
+                    if (currentHundred > lastMilestone && intScore > 0) {
+                        lastMilestone = currentHundred;
+                        milestoneFlashTimer = 1.1;
+                        sfx.scoreMilestone();
+                    }
+                    if (milestoneFlashTimer > 0) milestoneFlashTimer -= dt;
+
+                    // Cambio Bioma ogni 450 punti
+                    const newBiomeIndex = Math.floor(intScore / BIOME_STEP_SCORE) % BIOMES.length;
+                    if (newBiomeIndex !== currentBiomeIndex) {
+                        currentBiomeIndex = newBiomeIndex;
+                        biomeBannerTimer = 2.4;
+                        applyBiomeUI(BIOMES[currentBiomeIndex]);
+                        sfx.biomeChange();
+                        triggerShake(0.18, 2.5);
+                        if (BIOMES[currentBiomeIndex].id === 'volcano') {
+                            advanceMission('volcano', 1);
+                        }
+                    }
+                    if (biomeBannerTimer > 0) biomeBannerTimer -= dt;
+                    if (missionBannerTimer > 0) missionBannerTimer -= dt;
+
+                    // Evento Pioggia di Meteoriti ogni 1000 punti!
+                    if (intScore >= nextMeteorScore) {
+                        nextMeteorScore += 1000;
+                        meteorEventTimer = 10.0;
+                        biomeBannerTimer = 2.5;
+                        sfx.biomeChange();
+                    }
+
+                    if (meteorEventTimer > 0) {
+                        meteorEventTimer -= dt;
+                        meteorSpawnTimer -= dt;
+                        if (meteorSpawnTimer <= 0) {
+                            meteorSpawnTimer = 1.15;
+                            meteors.push({
+                                x: 130 + Math.random() * (LOGICAL_WIDTH - 90),
+                                y: -24,
+                                vx: -(effectiveSpeed * 0.85 + 1.5),
+                                vy: 5.4,
+                                width: 20,
+                                height: 20
+                            });
+                        }
+                    }
+
+                    // Aggiornamento Meteoriti
+                    for (let i = meteors.length - 1; i >= 0; i--) {
+                        const m = meteors[i];
+                        m.x += m.vx * step;
+                        m.y += m.vy * step;
+
+                        // Scia di fuoco
+                        if (Math.random() < 0.45) {
+                            spawnParticles(m.x + 14, m.y + 4, 1, '#ff5722', 0.4);
+                        }
+
+                        if (m.y >= GROUND_Y - 12) {
+                            spawnParticles(m.x + 8, GROUND_Y - 4, 8, '#ff5722', 0.8);
+                            meteors.splice(i, 1);
+                            continue;
+                        }
+                    }
+
+                    // Parallasse sfondo lontano & elementi suolo
+                    parallaxOffset = (parallaxOffset + effectiveSpeed * 0.14 * step) % LOGICAL_WIDTH;
+
+                    for (let i = 0; i < groundPebbles.length; i++) {
+                        groundPebbles[i].x -= effectiveSpeed * step;
+                        if (groundPebbles[i].x < -15) {
+                            groundPebbles[i].x += LOGICAL_WIDTH + 60;
+                        }
+                    }
+
+                    for (let i = 0; i < clouds.length; i++) {
+                        clouds[i].x -= effectiveSpeed * clouds[i].speedFactor * step;
+                        if (clouds[i].x < -60) {
+                            clouds[i].x = LOGICAL_WIDTH + 30 + Math.random() * 80;
+                            clouds[i].y = 55 + Math.random() * 95;
+                        }
+                    }
+
+                    if (biome.weather !== 'none') {
+                        for (let i = 0; i < weatherParticles.length; i++) {
+                            const wp = weatherParticles[i];
+                            if (biome.weather === 'snow') {
+                                wp.x -= (effectiveSpeed * 0.25 + 0.4) * step;
+                                wp.y += wp.speedY * step;
+                                if (wp.y > GROUND_Y) { wp.y = 10; wp.x = Math.random() * LOGICAL_WIDTH; }
+                                if (wp.x < 0) wp.x += LOGICAL_WIDTH;
+                            } else if (biome.weather === 'embers') {
+                                wp.x -= effectiveSpeed * 0.35 * step;
+                                wp.y -= wp.speedY * 1.1 * step;
+                                if (wp.y < 30) { wp.y = GROUND_Y - 4; wp.x = Math.random() * LOGICAL_WIDTH; }
+                                if (wp.x < 0) wp.x += LOGICAL_WIDTH;
+                            } else if (biome.weather === 'dust') {
+                                wp.x -= (effectiveSpeed * 0.85) * step;
+                                if (wp.x < 0) { wp.x += LOGICAL_WIDTH; wp.y = 40 + Math.random() * (GROUND_Y - 50); }
+                            }
+                        }
+                    }
+
+                    if (biome.isNightSky) {
+                        moonX -= effectiveSpeed * 0.04 * step;
+                        if (moonX < -30) moonX = LOGICAL_WIDTH + 30;
+                    }
+
+                    // Generazione nuovi ostacoli / buchi / piattaforme
+                    nextObstacleGap -= effectiveSpeed * step;
+                    if (nextObstacleGap <= 0) {
+                        spawnObstacle();
+                    }
+
+                    // Scorrimento piattaforme sospese
+                    for (let i = platforms.length - 1; i >= 0; i--) {
+                        platforms[i].x -= effectiveSpeed * step;
+                        if (platforms[i].x + platforms[i].width < -40) {
+                            platforms.splice(i, 1);
+                        }
+                    }
+
+                    // Aggiornamento buchi nel terreno e controllo caduta
+                    const footLeft = dino.x + 15;
+                    const footRight = dino.x + 29;
+
+                    for (let i = pits.length - 1; i >= 0; i--) {
+                        const pit = pits[i];
+                        pit.x -= effectiveSpeed * step;
+
+                        if (!dino.isJumping && !dino.onPlatform && footLeft > pit.x + 3 && footRight < pit.x + pit.width - 3) {
+                            // Se hai lo Scudo d'Ambra o il Turbo, ti salvi automaticamente con un balzo!
+                            if (turboTimer > 0) {
+                                dino.vy = -8.5;
+                                dino.isJumping = true;
+                            } else if (hasShield) {
+                                hasShield = false;
+                                invulnTimer = 1.2;
+                                dino.vy = -10.5;
+                                dino.isJumping = true;
+                                sfx.shieldSave();
+                                triggerShake(0.2, 4);
+                                spawnPopup('SCUDO SALVA!', dino.x + 20, dino.y - 12, '#06b6d4');
+                            } else {
+                                dino.isFallingInPit = true;
+                                triggerCrash(intScore);
+                                break;
+                            }
+                        }
+
+                        if (pit.x + pit.width < -30) {
+                            pits.splice(i, 1);
+                        }
+                    }
+
+                    if (gameState === STATE.GAME_OVER) return;
+
+                    // Hitbox T-Rex
+                    const dinoHitbox = dino.isDucking && !dino.isJumping
+                        ? { x: dino.x + 8, y: dino.y + 22, width: 44, height: 22 }
+                        : { x: dino.x + 10, y: dino.y + 6, width: 24, height: 36 };
+
+                    // Aggiornamento Collezionabili (Ambre e Power-Up)
+                    for (let i = collectibles.length - 1; i >= 0; i--) {
+                        const item = collectibles[i];
+                        item.x -= effectiveSpeed * step;
+
+                        // Magnete Fossile attira le Ambre!
+                        if (magnetTimer > 0 && item.type === 'amber' && item.x < LOGICAL_WIDTH - 20) {
+                            const dx = (dino.x + 20) - item.x;
+                            const dy = (dino.y + 20) - item.y;
+                            const dist = Math.hypot(dx, dy);
+                            if (dist < 170 && dist > 1) {
+                                item.x += (dx / dist) * 6.5 * step;
+                                item.y += (dy / dist) * 6.5 * step;
+                            }
+                        }
+
+                        // Area di raccolta leggermente più generosa per una presa fluida
+                        const collectBox = {
+                            x: item.x - 8,
+                            y: item.y - 8,
+                            width: item.width + 16,
+                            height: item.height + 16
+                        };
+
+                        if (checkCollision(dinoHitbox, collectBox)) {
+                            if (item.type === 'amber') {
+                                saveData.totalAmbers += 1;
+                                distanceScore += 15;
+                                writeSaveData();
+                                sfx.collectAmber();
+                                advanceMission('ambers', 1);
+                                spawnParticles(item.x + 7, item.y + 9, 6, '#f59e0b', 0.7);
+                                spawnPopup('+1 ◆', item.x, item.y - 6, '#f59e0b');
+                            } else if (item.type === 'chili') {
+                                turboTimer = 4.5;
+                                invulnTimer = 4.8;
+                                sfx.powerUp();
+                                triggerShake(0.18, 3);
+                                spawnPopup('TURBO FUOCO!', dino.x + 24, dino.y - 14, '#ef4444');
+                            } else if (item.type === 'shieldItem') {
+                                hasShield = true;
+                                sfx.powerUp();
+                                spawnPopup('SCUDO D\'AMBRA!', dino.x + 24, dino.y - 14, '#06b6d4');
+                            } else if (item.type === 'magnetItem') {
+                                magnetTimer = 9.0;
+                                sfx.powerUp();
+                                spawnPopup('MAGNETE FOSSILE!', dino.x + 24, dino.y - 14, '#a855f7');
+                            }
+                            collectibles.splice(i, 1);
+                            continue;
+                        }
+
+                        if (item.x + item.width < -25) {
+                            collectibles.splice(i, 1);
+                        }
+                    }
+
+                    // Verifica Collisione con Meteoriti
+                    for (let i = meteors.length - 1; i >= 0; i--) {
+                        const m = meteors[i];
+                        const mBox = { x: m.x + 3, y: m.y + 3, width: m.width - 6, height: m.height - 6 };
+                        if (checkCollision(dinoHitbox, mBox)) {
+                            if (turboTimer > 0 || invulnTimer > 0) {
+                                spawnParticles(m.x + 10, m.y + 10, 12, '#ff5722', 1);
+                                meteors.splice(i, 1);
+                            } else if (hasShield) {
+                                hasShield = false;
+                                invulnTimer = 1.2;
+                                sfx.shieldSave();
+                                triggerShake(0.2, 4);
+                                spawnParticles(m.x + 10, m.y + 10, 14, '#06b6d4', 1);
+                                meteors.splice(i, 1);
+                            } else {
+                                triggerCrash(intScore);
+                                return;
+                            }
+                        }
+                    }
+
+                    // Verifica Collisione con Ostacoli
+                    for (let i = obstacles.length - 1; i >= 0; i--) {
+                        const obs = obstacles[i];
+                        obs.x -= effectiveSpeed * step;
+
+                        if (obs.type === 'ptero' || obs.type === 'fireball' || obs.type === 'lavaGeyser') {
+                            obs.animTimer = (obs.animTimer || 0) + dt;
+                            if (obs.animTimer >= 0.16) {
+                                obs.animTimer = 0;
+                                obs.animFrame = obs.animFrame === 0 ? 1 : 0;
+                            }
+                        }
+
+                        // Traccia missione schivata abbassandosi
+                        if (!obs.duckCounted && dino.isDucking && (obs.type === 'ptero' || obs.type === 'fireball' || obs.type === 'hangingTotem')) {
+                            if (obs.x + obs.width < dino.x) {
+                                obs.duckCounted = true;
+                                advanceMission('duck', 1);
+                            }
+                        }
+
+                        const obsHitbox = (obs.type === 'ptero' || obs.type === 'fireball' || obs.type === 'hangingTotem')
+                            ? { x: obs.x + 6, y: obs.y + 6, width: obs.width - 12, height: obs.height - 12 }
+                            : { x: obs.x + 4, y: obs.y + 4, width: obs.width - 8, height: obs.height - 6 };
+
+                        if (checkCollision(dinoHitbox, obsHitbox)) {
+                            // 1. Schianto Preistorico su ostacolo frantumabile!
+                            if (dino.isStomping && obs.breakable) {
+                                dino.isStomping = false;
+                                dino.vy = -7.8; // Rimbalzo eroico
+                                distanceScore += 50;
+                                sfx.stompSmash();
+                                triggerShake(0.22, 4.5);
+                                advanceMission('stomp', 1);
+                                spawnParticles(obs.x + obs.width / 2, obs.y + obs.height / 2, 16, biome.fg, 1.2);
+                                spawnPopup('+50 SCHIANTO!', obs.x, obs.y - 10, '#f59e0b');
+                                obstacles.splice(i, 1);
+                                continue;
+                            }
+
+                            // 2. Peperoncino Turbo o Invulnerabilità: distrugge qualsiasi ostacolo!
+                            if (turboTimer > 0 || invulnTimer > 0) {
+                                distanceScore += 25;
+                                sfx.stompSmash();
+                                triggerShake(0.15, 3);
+                                spawnParticles(obs.x + obs.width / 2, obs.y + obs.height / 2, 14, '#ef4444', 1.1);
+                                obstacles.splice(i, 1);
+                                continue;
+                            }
+
+                            // 3. Scudo d'Ambra assorbe il colpo!
+                            if (hasShield) {
+                                hasShield = false;
+                                invulnTimer = 1.2;
+                                sfx.shieldSave();
+                                triggerShake(0.22, 4.5);
+                                spawnParticles(obs.x + obs.width / 2, obs.y + obs.height / 2, 16, '#06b6d4', 1.1);
+                                spawnPopup('SCUDO ROTTO!', dino.x + 20, dino.y - 12, '#06b6d4');
+                                obstacles.splice(i, 1);
+                                continue;
+                            }
+
+                            // 4. Impatto fatale
+                            triggerCrash(intScore);
+                            return;
+                        }
+
+                        if (obs.x + obs.width < -40) {
+                            obstacles.splice(i, 1);
+                        }
+                    }
+                }
+            }
+
+            // --- DISEGNO SFONDO PARALLASSE A 3 LIVELLI ---
+            function drawParallaxBackground(biome) {
+                ctx.save();
+                ctx.fillStyle = biome.parallax;
+                const baseY = GROUND_Y;
+
+                for (let copy = 0; copy < 2; copy++) {
+                    const offsetX = Math.round(copy * LOGICAL_WIDTH - parallaxOffset);
+
+                    if (biome.id === 'desert') {
+                        // Piramidi pixel-art all'orizzonte
+                        drawPixelTriangle(offsetX + 55, baseY, 76, 44);
+                        drawPixelTriangle(offsetX + 115, baseY, 54, 30);
+                        drawPixelTriangle(offsetX + 260, baseY, 88, 52);
+                    } else if (biome.id === 'canyon') {
+                        // Mesa / Altopiani a gradoni
+                        ctx.fillRect(offsetX + 25, baseY - 38, 70, 38);
+                        ctx.fillRect(offsetX + 37, baseY - 50, 46, 12);
+                        ctx.fillRect(offsetX + 195, baseY - 46, 84, 46);
+                        ctx.fillRect(offsetX + 210, baseY - 60, 54, 14);
+                    } else if (biome.id === 'volcano') {
+                        // Vulcani con cratere fumante
+                        drawPixelTriangle(offsetX + 70, baseY, 96, 56, true);
+                        drawPixelTriangle(offsetX + 250, baseY, 110, 64, true);
+                    } else if (biome.id === 'ice') {
+                        // Iceberg e picchi glaciali
+                        drawPixelTriangle(offsetX + 45, baseY, 64, 54);
+                        drawPixelTriangle(offsetX + 145, baseY, 52, 42);
+                        drawPixelTriangle(offsetX + 255, baseY, 80, 66);
+                    } else {
+                        // Catena montuosa notturna
+                        drawPixelTriangle(offsetX + 60, baseY, 90, 48);
+                        drawPixelTriangle(offsetX + 180, baseY, 110, 60);
+                        drawPixelTriangle(offsetX + 300, baseY, 80, 42);
+                    }
+                }
+                ctx.restore();
+            }
+
+            function drawPixelTriangle(centerX, baseY, width, height, flatTop = false) {
+                const steps = Math.floor(height / 4);
+                for (let s = 0; s < steps; s++) {
+                    const ratio = s / steps;
+                    const minRatio = flatTop ? 0.22 : 0.05;
+                    const w = Math.max(8, Math.round(width * (1 - ratio * (1 - minRatio))));
+                    const y = baseY - (s + 1) * 4;
+                    ctx.fillRect(Math.round(centerX - w / 2), y, w, 4);
+                }
+            }
+
+            // --- DISEGNO SKIN PERSONALIZZATE SOPRA IL T-REX ---
+            function drawDinoSkinDetails(x, y, isDucking) {
+                const skin = saveData.equippedSkin;
+                if (skin === 'classic') return;
+
+                ctx.save();
+                if (skin === 'cyber') {
+                    // Visiera neon ciano & cresta dorsale luminosa
+                    ctx.fillStyle = '#00e5ff';
+                    if (isDucking) {
+                        ctx.fillRect(x + 38, y + 4, 14, 4);
+                        ctx.fillRect(x + 14, y + 6, 16, 2);
+                    } else {
+                        ctx.fillRect(x + 24, y + 4, 16, 4);
+                        ctx.fillRect(x + 14, y + 22, 2, 10);
+                    }
+                } else if (skin === 'skeleton') {
+                    // Costole e dettagli ossei bianchi
+                    ctx.fillStyle = '#ffffff';
+                    if (isDucking) {
+                        ctx.fillRect(x + 16, y + 10, 14, 2);
+                        ctx.fillRect(x + 18, y + 14, 10, 2);
+                    } else {
+                        ctx.fillRect(x + 14, y + 24, 10, 2);
+                        ctx.fillRect(x + 14, y + 28, 10, 2);
+                        ctx.fillRect(x + 14, y + 32, 8, 2);
+                    }
+                } else if (skin === 'ninja') {
+                    // Fascia ninja rossa + codini svolazzanti al vento
+                    ctx.fillStyle = '#ef4444';
+                    const wave = Math.sin(performance.now() * 0.02) * 2;
+                    if (isDucking) {
+                        ctx.fillRect(x + 34, y + 2, 20, 4);
+                        ctx.fillRect(x + 26, y + 2 + wave, 8, 2);
+                        ctx.fillRect(x + 24, y + 5 - wave, 10, 2);
+                    } else {
+                        ctx.fillRect(x + 20, y + 2, 20, 4);
+                        ctx.fillRect(x + 12, y + 2 + wave, 8, 2);
+                        ctx.fillRect(x + 10, y + 5 - wave, 10, 2);
+                    }
+                }
+                ctx.restore();
+            }
+
+            // --- RENDERING GRAFICO COMPLETO ---
+            function formatScore(num) {
+                return String(Math.floor(num)).padStart(5, '0');
+            }
+
+            function draw() {
+                const biome = BIOMES[currentBiomeIndex];
+                const themeSet = BIOME_SPRITES[biome.id];
+
+                ctx.save();
+
+                // Applica Micro-Vibrazione Schermo (Screen Shake)
+                if (shakeTimer > 0) {
+                    const dx = (Math.random() - 0.5) * shakeIntensity * 2;
+                    const dy = (Math.random() - 0.5) * shakeIntensity * 2;
+                    ctx.translate(Math.round(dx), Math.round(dy));
+                }
+
+                // 1. Sfondo cielo
+                ctx.fillStyle = biome.bg;
+                ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+                // 2. Stelle e Luna
+                if (biome.isNightSky) {
+                    ctx.save();
+                    for (let i = 0; i < stars.length; i++) {
+                        const s = stars[i];
+                        ctx.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() * 0.004 + s.phase);
+                        ctx.drawImage(themeSet.star, Math.round(s.x), Math.round(s.y));
+                    }
+                    ctx.globalAlpha = 1;
+                    ctx.drawImage(themeSet.moon, Math.round(moonX), 68);
+                    ctx.restore();
+                }
+
+                // 3. Parallasse Orizzonte (Piramidi / Mesa / Vulcani / Iceberg)
+                drawParallaxBackground(biome);
+
+                // 4. Nuvole & Particelle Meteo
+                for (let i = 0; i < clouds.length; i++) {
+                    ctx.drawImage(themeSet.cloudSprite, Math.round(clouds[i].x), Math.round(clouds[i].y));
+                }
+
+                if (biome.weather !== 'none') {
+                    ctx.fillStyle = biome.weather === 'embers' ? biome.accent : biome.fg;
+                    ctx.globalAlpha = biome.weather === 'snow' ? 0.65 : 0.45;
+                    for (let i = 0; i < weatherParticles.length; i++) {
+                        const wp = weatherParticles[i];
+                        ctx.fillRect(Math.round(wp.x), Math.round(wp.y), wp.size, wp.size);
+                    }
+                    ctx.globalAlpha = 1;
+                }
+
+                // 5. Linea principale del terreno (interrotta nei buchi)
+                ctx.fillStyle = biome.fg;
+                const maxGroundX = Math.min(LOGICAL_WIDTH, groundRevealX);
+                if (pits.length === 0) {
+                    ctx.fillRect(0, GROUND_Y, maxGroundX, 2);
+                } else {
+                    let cursorX = 0;
+                    for (let i = 0; i < pits.length; i++) {
+                        const pit = pits[i];
+                        const segEnd = Math.min(maxGroundX, Math.max(cursorX, Math.round(pit.x)));
+                        if (segEnd > cursorX) {
+                            ctx.fillRect(cursorX, GROUND_Y, segEnd - cursorX, 2);
+                        }
+                        cursorX = Math.max(cursorX, Math.round(pit.x + pit.width));
+                    }
+                    if (cursorX < maxGroundX) {
+                        ctx.fillRect(cursorX, GROUND_Y, maxGroundX - cursorX, 2);
+                    }
+                }
+
+                // 6. Pareti e fondo dei Buchi / Crepacci
+                const pitDepth = 42;
+                for (let i = 0; i < pits.length; i++) {
+                    const pit = pits[i];
+                    const px = Math.round(pit.x);
+                    const pw = Math.round(pit.width);
+
+                    ctx.fillStyle = biome.fg;
+                    ctx.fillRect(px - 2, GROUND_Y, 4, 4);
+                    ctx.fillRect(px, GROUND_Y, 2, pitDepth);
+                    ctx.fillRect(px + pw - 2, GROUND_Y, 4, 4);
+                    ctx.fillRect(px + pw - 2, GROUND_Y, 2, pitDepth);
+
+                    if (biome.id === 'volcano') {
+                        ctx.fillStyle = biome.accent;
+                        ctx.fillRect(px + 2, GROUND_Y + pitDepth - 8, Math.max(0, pw - 4), 8);
+                    } else {
+                        ctx.fillStyle = biome.accent;
+                        for (let sx = px + 4; sx < px + pw - 6; sx += 8) {
+                            ctx.fillRect(sx + 2, GROUND_Y + pitDepth - 6, 2, 6);
+                            ctx.fillRect(sx, GROUND_Y + pitDepth - 3, 6, 3);
+                        }
+                    }
+                }
+
+                // 7. Dettagli del suolo
+                ctx.fillStyle = biome.fg;
+                for (let i = 0; i < groundPebbles.length; i++) {
+                    const p = groundPebbles[i];
+                    if (p.x < groundRevealX) {
+                        let insidePit = false;
+                        for (let j = 0; j < pits.length; j++) {
+                            if (p.x + p.w > pits[j].x - 4 && p.x < pits[j].x + pits[j].width + 4) {
+                                insidePit = true;
+                                break;
+                            }
+                        }
+                        if (!insidePit) {
+                            ctx.fillRect(Math.round(p.x), GROUND_Y + p.yOffset, p.w, 2);
+                        }
+                    }
+                }
+
+                // 8. Piattaforme Sospese
+                for (let i = 0; i < platforms.length; i++) {
+                    const plat = platforms[i];
+                    const px = Math.round(plat.x);
+                    const py = Math.round(plat.y);
+                    ctx.fillStyle = biome.fg;
+                    ctx.fillRect(px, py, plat.width, 4);
+                    ctx.fillStyle = biome.accent;
+                    ctx.fillRect(px + 2, py + 4, plat.width - 4, 4);
+                    // Traverse decorative sotto la piattaforma
+                    for (let tx = px + 8; tx < px + plat.width - 8; tx += 16) {
+                        ctx.fillRect(tx, py + 8, 4, 4);
+                    }
+                }
+
+                // 9. Collezionabili (Ambre & Power-Up)
+                for (let i = 0; i < collectibles.length; i++) {
+                    const item = collectibles[i];
+                    const bob = Math.sin(performance.now() * 0.008 + item.x * 0.05) * 2;
+                    ctx.drawImage(GLOBAL_SPRITES[item.type], Math.round(item.x), Math.round(item.y + bob));
+                }
+
+                // 10. Ostacoli
+                for (let i = 0; i < obstacles.length; i++) {
+                    const obs = obstacles[i];
+                    if (obs.type === 'ptero') {
+                        const sprite = obs.animFrame === 0 ? themeSet.ptero1 : themeSet.ptero2;
+                        ctx.drawImage(sprite, Math.round(obs.x), Math.round(obs.y));
+                    } else if (obs.type === 'fireball') {
+                        const sprite = obs.animFrame === 0 ? themeSet.fireball1 : themeSet.fireball2;
+                        ctx.drawImage(sprite, Math.round(obs.x), Math.round(obs.y));
+                    } else if (obs.type === 'lavaGeyser') {
+                        const sprite = obs.animFrame === 0 ? themeSet.lavaGeyser1 : themeSet.lavaGeyser2;
+                        ctx.drawImage(sprite, Math.round(obs.x), Math.round(obs.y));
+                    } else if (obs.type === 'hangingTotem') {
+                        ctx.drawImage(themeSet.hangingTotem, Math.round(obs.x), Math.round(obs.y));
+                    } else {
+                        const sprite = themeSet[obs.type];
+                        for (let c = 0; c < (obs.count || 1); c++) {
+                            ctx.drawImage(sprite, Math.round(obs.x + c * obs.unitWidth), Math.round(obs.y));
+                        }
+                    }
+                }
+
+                // 11. Meteoriti (durante evento Pioggia di Meteoriti)
+                for (let i = 0; i < meteors.length; i++) {
+                    const m = meteors[i];
+                    ctx.drawImage(GLOBAL_SPRITES.meteor, Math.round(m.x), Math.round(m.y));
+                }
+
+                // 12. Personaggio T-Rex (con Skin equipaggiata + Aura Scudo / Turbo)
+                const useIceSkin = saveData.equippedSkin === 'ice' && gameState !== STATE.GAME_OVER;
+                let dinoSprite = useIceSkin ? GLOBAL_SPRITES.iceDinoStand : themeSet.dinoStand;
+                let drawY = dino.y;
+                const isDuckDraw = dino.isDucking && !dino.isJumping && gameState !== STATE.GAME_OVER;
+
+                if (gameState === STATE.GAME_OVER) {
+                    dinoSprite = themeSet.dinoDead;
+                } else if (gameState === STATE.WAITING) {
+                    dinoSprite = dino.isBlinking ? themeSet.dinoBlink : (useIceSkin ? GLOBAL_SPRITES.iceDinoStand : themeSet.dinoStand);
+                } else if (dino.isJumping) {
+                    dinoSprite = useIceSkin ? GLOBAL_SPRITES.iceDinoStand : themeSet.dinoStand;
+                } else if (isDuckDraw) {
+                    dinoSprite = dino.animFrame === 0
+                        ? (useIceSkin ? GLOBAL_SPRITES.iceDinoDuck1 : themeSet.dinoDuck1)
+                        : (useIceSkin ? GLOBAL_SPRITES.iceDinoDuck2 : themeSet.dinoDuck2);
+                    drawY = dino.y + 20;
+                } else {
+                    dinoSprite = dino.animFrame === 0
+                        ? (useIceSkin ? GLOBAL_SPRITES.iceDinoRun1 : themeSet.dinoRun1)
+                        : (useIceSkin ? GLOBAL_SPRITES.iceDinoRun2 : themeSet.dinoRun2);
+                }
+
+                // Lampeggio invulnerabilità post-scudo
+                const skipBlinkFrame = invulnTimer > 0 && turboTimer <= 0 && Math.floor(invulnTimer * 16) % 2 === 0;
+                if (!skipBlinkFrame) {
+                    ctx.drawImage(dinoSprite, Math.round(dino.x), Math.round(drawY));
+                    if (gameState !== STATE.GAME_OVER) {
+                        drawDinoSkinDetails(Math.round(dino.x), Math.round(drawY), isDuckDraw);
+                    }
+                }
+
+                // Aura Scudo d'Ambra attorno al T-Rex
+                if (hasShield && gameState === STATE.RUNNING) {
+                    ctx.save();
+                    ctx.strokeStyle = '#06b6d4';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(
+                        Math.round(dino.x - 4),
+                        Math.round(drawY - 4),
+                        (isDuckDraw ? 62 : 52),
+                        (isDuckDraw ? 32 : 52)
+                    );
+                    ctx.restore();
+                }
+
+                // Scia di fiamme durante Peperoncino Turbo
+                if (turboTimer > 0 && gameState === STATE.RUNNING) {
+                    ctx.save();
+                    ctx.fillStyle = '#ef4444';
+                    ctx.fillRect(Math.round(dino.x - 10), Math.round(drawY + 14), 8, 6);
+                    ctx.fillStyle = '#f59e0b';
+                    ctx.fillRect(Math.round(dino.x - 16), Math.round(drawY + 16), 6, 4);
+                    ctx.restore();
+                }
+
+                // 13. Particelle & Popup Testo Volante
+                for (let i = 0; i < particles.length; i++) {
+                    const p = particles[i];
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+                }
+
+                for (let i = 0; i < floatingPopups.length; i++) {
+                    const fp = floatingPopups[i];
+                    ctx.save();
+                    ctx.globalAlpha = Math.min(1, fp.life * 1.4);
+                    ctx.fillStyle = fp.color || biome.fg;
+                    ctx.font = '8px "Press Start 2P", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(fp.text, Math.round(fp.x), Math.round(fp.y));
+                    ctx.restore();
+                }
+
+                // 14. HUD Punteggio, Record, Ambre e Power-Up Attivi
+                ctx.font = '13px "Press Start 2P", monospace';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'top';
+
+                const hideScoreForFlash = milestoneFlashTimer > 0 &&
+                    Math.floor(milestoneFlashTimer * 10) % 2 === 0;
+
+                const displayedScore = milestoneFlashTimer > 0
+                    ? lastMilestone * 100
+                    : Math.floor(distanceScore);
+
+                if (!hideScoreForFlash) {
+                    ctx.fillStyle = biome.fg;
+                    ctx.fillText(formatScore(displayedScore), LOGICAL_WIDTH - 14, 18);
+                }
+
+                if (saveData.highScore > 0) {
+                    ctx.save();
+                    ctx.globalAlpha = 0.65;
+                    ctx.fillStyle = biome.fg;
+                    ctx.font = '11px "Press Start 2P", monospace';
+                    ctx.fillText(`HI ${formatScore(saveData.highScore)}`, LOGICAL_WIDTH - 14, 37);
+                    ctx.restore();
+                }
+
+                // Contatore Ambre Preistoriche in alto a destra sotto il record
+                ctx.save();
+                ctx.fillStyle = '#f59e0b';
+                ctx.font = '10px "Press Start 2P", monospace';
+                ctx.fillText(`◆ ${saveData.totalAmbers}`, LOGICAL_WIDTH - 14, 54);
+                ctx.restore();
+
+                // Indicatori Power-Up attivi in alto a sinistra sotto i pulsanti
+                let activeBadgeY = 50;
+                ctx.textAlign = 'left';
+                ctx.font = '7px "Press Start 2P", monospace';
+                if (turboTimer > 0) {
+                    ctx.fillStyle = '#ef4444';
+                    ctx.fillText(`TURBO ${turboTimer.toFixed(1)}s`, 14, activeBadgeY);
+                    activeBadgeY += 12;
+                }
+                if (magnetTimer > 0) {
+                    ctx.fillStyle = '#a855f7';
+                    ctx.fillText(`MAGNETE ${magnetTimer.toFixed(1)}s`, 14, activeBadgeY);
+                    activeBadgeY += 12;
+                }
+                if (hasShield) {
+                    ctx.fillStyle = '#06b6d4';
+                    ctx.fillText('SCUDO ATTIVO', 14, activeBadgeY);
+                }
+
+                // Banner Cambio Bioma / Pioggia di Meteoriti / Missione completata
+                if (biomeBannerTimer > 0 && gameState === STATE.RUNNING) {
+                    ctx.save();
+                    ctx.fillStyle = meteorEventTimer > 8.0 ? '#ef4444' : biome.fg;
+                    ctx.globalAlpha = Math.min(1, biomeBannerTimer * 1.4);
+                    ctx.textAlign = 'center';
+                    ctx.font = '10px "Press Start 2P", monospace';
+                    const bannerTitle = meteorEventTimer > 8.0 ? 'PIOGGIA DI METEORITI!' : biome.name;
+                    ctx.fillText(bannerTitle, LOGICAL_WIDTH / 2, 82);
+                    ctx.restore();
+                } else if (missionBannerTimer > 0 && gameState === STATE.RUNNING) {
+                    ctx.save();
+                    ctx.fillStyle = '#f59e0b';
+                    ctx.textAlign = 'center';
+                    ctx.font = '9px "Press Start 2P", monospace';
+                    ctx.fillText(missionBannerText, LOGICAL_WIDTH / 2, 82);
+                    ctx.restore();
+                }
+
+                // Barra progresso Mini-Sfida discreta in basso durante la corsa
+                if (gameState === STATE.RUNNING) {
+                    const m = getCurrentMission();
+                    ctx.save();
+                    ctx.globalAlpha = 0.55;
+                    ctx.fillStyle = biome.fg;
+                    ctx.textAlign = 'center';
+                    ctx.font = '7px "Press Start 2P", monospace';
+                    ctx.fillText(`${m.text} (${missionProgress}/${m.target})`, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT - 22);
+                    ctx.restore();
+                }
+
+                // 15. Schermata Iniziale con Titolo, Mini-Sfida e Comandi
+                if (gameState === STATE.WAITING) {
+                    const m = getCurrentMission();
+                    const centerY = Math.round(GROUND_Y * 0.42);
+                    ctx.save();
+                    ctx.fillStyle = biome.fg;
+                    ctx.textAlign = 'center';
+                    ctx.font = '15px "Press Start 2P", monospace';
+                    ctx.fillText('T-REX RUNNER 2', LOGICAL_WIDTH / 2, centerY);
+
+                    ctx.globalAlpha = 0.9;
+                    ctx.font = '9px "Press Start 2P", monospace';
+                    ctx.fillText('TOCCA PER INIZIARE', LOGICAL_WIDTH / 2, centerY + 30);
+
+                    ctx.globalAlpha = 0.6;
+                    ctx.font = '7px "Press Start 2P", monospace';
+                    ctx.fillText('TAP: SALTA (2X DOPPIO SALTO)', LOGICAL_WIDTH / 2, centerY + 52);
+                    ctx.fillText('SCROLL GIÙ: ABBASSATI / SCHIANTO', LOGICAL_WIDTH / 2, centerY + 66);
+
+                    // Box Mini-Sfida
+                    ctx.globalAlpha = 0.85;
+                    ctx.fillStyle = '#f59e0b';
+                    ctx.fillText(`SFIDA: ${m.text}`, LOGICAL_WIDTH / 2, centerY + 94);
+                    ctx.restore();
+                }
+
+                // 16. Schermata GAME OVER
+                if (gameState === STATE.GAME_OVER) {
+                    const centerY = Math.round(GROUND_Y * 0.44);
+                    ctx.save();
+                    ctx.fillStyle = biome.fg;
+                    ctx.textAlign = 'center';
+                    ctx.font = '15px "Press Start 2P", monospace';
+                    ctx.fillText('G A M E   O V E R', LOGICAL_WIDTH / 2, centerY);
+
+                    const restartSprite = themeSet.restart;
+                    ctx.drawImage(
+                        restartSprite,
+                        Math.round(LOGICAL_WIDTH / 2 - restartSprite.width / 2),
+                        centerY + 26
+                    );
+
+                    ctx.globalAlpha = 0.75;
+                    ctx.font = '8px "Press Start 2P", monospace';
+                    ctx.fillText('TOCCA PER RIPROVARE', LOGICAL_WIDTH / 2, centerY + 72);
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+
+            // --- RIDIMENSIONAMENTO RESPONSIVE 100% FULL SCREEN ---
+            function resizeCanvas() {
+                const screenW = window.innerWidth || 360;
+                const screenH = window.innerHeight || 640;
+
+                const previousGroundY = GROUND_Y;
+                LOGICAL_HEIGHT = Math.max(460, Math.round(LOGICAL_WIDTH * (screenH / screenW)));
+                GROUND_Y = Math.round(LOGICAL_HEIGHT * 0.74);
+
+                const distFromGround = previousGroundY - dino.y;
+                dino.y = (dino.isJumping || dino.isFallingInPit || dino.onPlatform)
+                    ? (GROUND_Y - distFromGround)
+                    : (GROUND_Y - 46);
+
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                canvas.width = LOGICAL_WIDTH * dpr;
+                canvas.height = LOGICAL_HEIGHT * dpr;
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                ctx.imageSmoothingEnabled = false;
+                draw();
+            }
+
+            // --- LOOP PRINCIPALE ---
+            let lastTimestamp = 0;
+
+            function gameLoop(timestamp) {
+                if (!lastTimestamp) lastTimestamp = timestamp;
+                const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05);
+                lastTimestamp = timestamp;
+
+                update(dt);
+                draw();
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            // --- AVVIO ---
+            window.addEventListener('load', () => {
+                initSprites();
+                loadSaveData();
+                applyBiomeUI(BIOMES[0]);
+                resizeCanvas();
+                initEnvironment();
+                window.addEventListener('resize', resizeCanvas);
+                requestAnimationFrame(gameLoop);
+            });
+        })();
+    </script>
+</body>
+</html>
